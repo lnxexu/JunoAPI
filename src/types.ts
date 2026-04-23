@@ -12,6 +12,8 @@ export interface User {
 export interface StoredUser extends User {
   passwordHash: string;
   emailVerified: boolean;
+  resetPasswordTokenHash?: string;
+  resetPasswordTokenExpiresAt?: string;
 }
 
 export interface Conversation {

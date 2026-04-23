@@ -1,15 +1,19 @@
 import { Router } from 'express';
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { resolveMx } from 'node:dns/promises';
 import { z } from 'zod';
 import { mutateStore, withStore } from '../store.js';
 import type { StoredUser, User } from '../types.js';
+import { sendPasswordResetEmail } from './email.js';
 
 const JWT_HEADER_SEGMENT = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
 const JWT_SECRET = process.env.JWT_SECRET?.trim() || 'replace-this-dev-secret-before-production';
 const JWT_EXPIRES_IN_SECONDS = Number(process.env.JWT_EXPIRES_IN_SECONDS ?? 60 * 60 * 24 * 7);
 const EMAIL_MX_LOOKUP_ENABLED = process.env.EMAIL_MX_LOOKUP_ENABLED !== 'false';
 const EMAIL_MX_LOOKUP_TIMEOUT_MS = Number(process.env.EMAIL_MX_LOOKUP_TIMEOUT_MS ?? 3000);
+const PASSWORD_RESET_TTL_MS = Number(process.env.PASSWORD_RESET_TTL_MS ?? 1000 * 60 * 30);
+const PASSWORD_RESET_URL_BASE = (process.env.PASSWORD_RESET_URL_BASE?.trim() || 'http://localhost:5173/reset-password')
+  .replace(/\/+$/, '');
 
 const DISPOSABLE_EMAIL_DOMAINS = new Set([
   '10minutemail.com',
@@ -55,6 +59,19 @@ const verifyPassword = (password: string, storedPasswordHash: string) => {
   }
 
   return timingSafeEqual(storedHashBuffer, computedHashBuffer);
+};
+
+const hashResetToken = (token: string) => {
+  return createHash('sha256').update(token).digest('hex');
+};
+
+const createPasswordResetToken = () => {
+  const rawToken = randomBytes(32).toString('hex');
+  return {
+    rawToken,
+    tokenHash: hashResetToken(rawToken),
+    expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString(),
+  };
 };
 
 const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
@@ -248,6 +265,16 @@ const updateProfileSchema = z.object({
   plan: z.enum(['starter', 'professional', 'enterprise']).optional(),
 });
 
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email(),
+});
+
+const resetPasswordSchema = z.object({
+  password: passwordSchema,
+});
+
+const resetTokenSchema = z.string().trim().min(20).max(256);
+
 export const authRouter = Router();
 
 authRouter.post('/signup', async (req, res, next) => {
@@ -404,6 +431,84 @@ authRouter.patch('/profile', async (req, res, next) => {
       return;
     }
 
+    next(error);
+  }
+});
+
+authRouter.post('/forgot-password', async (req, res, next) => {
+  try {
+    const input = forgotPasswordSchema.parse(req.body);
+    const normalizedEmail = input.email.toLowerCase();
+
+    const targetUser = await withStore((store) => {
+      return store.users.find((user) => user.email.toLowerCase() === normalizedEmail) ?? null;
+    });
+
+    if (!targetUser) {
+      res.status(202).json({
+        message: 'If an account with that email exists, reset instructions have been sent.',
+      });
+      return;
+    }
+
+    const token = createPasswordResetToken();
+    await mutateStore((store) => {
+      const user = store.users.find((entry) => entry.id === targetUser.id);
+      if (!user) {
+        return;
+      }
+
+      user.resetPasswordTokenHash = token.tokenHash;
+      user.resetPasswordTokenExpiresAt = token.expiresAt;
+    });
+
+    const resetUrl = `${PASSWORD_RESET_URL_BASE}/${encodeURIComponent(token.rawToken)}`;
+    await sendPasswordResetEmail({ to: targetUser.email, resetUrl });
+
+    res.status(202).json({
+      message: 'If an account with that email exists, reset instructions have been sent.',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.post('/reset-password/:token', async (req, res, next) => {
+  try {
+    const token = resetTokenSchema.parse(req.params.token);
+    const input = resetPasswordSchema.parse(req.body);
+    const tokenHash = hashResetToken(token);
+
+    const resetResult = await mutateStore((store) => {
+      const now = Date.now();
+      const user = store.users.find((entry) => {
+        if (!entry.resetPasswordTokenHash || !entry.resetPasswordTokenExpiresAt) {
+          return false;
+        }
+
+        return entry.resetPasswordTokenHash === tokenHash && new Date(entry.resetPasswordTokenExpiresAt).getTime() > now;
+      });
+
+      if (!user) {
+        return false;
+      }
+
+      user.passwordHash = hashPassword(input.password);
+      user.resetPasswordTokenHash = undefined;
+      user.resetPasswordTokenExpiresAt = undefined;
+      return true;
+    });
+
+    if (!resetResult) {
+      res.status(400).json({
+        message: 'This password reset link is invalid or has expired.',
+        code: 'INVALID_OR_EXPIRED_RESET_TOKEN',
+      });
+      return;
+    }
+
+    res.json({ message: 'Password reset successful.' });
+  } catch (error) {
     next(error);
   }
 });

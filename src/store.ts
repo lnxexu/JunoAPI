@@ -48,6 +48,10 @@ const toStoredUsers = (rawStore: Record<string, unknown>): StoredUser[] => {
         createdAt: typeof user.createdAt === 'string' ? user.createdAt : new Date().toISOString(),
         passwordHash: typeof user.passwordHash === 'string' ? user.passwordHash : LEGACY_PASSWORD_PLACEHOLDER,
         emailVerified: user.emailVerified !== false,
+        resetPasswordTokenHash: typeof user.resetPasswordTokenHash === 'string' ? user.resetPasswordTokenHash : undefined,
+        resetPasswordTokenExpiresAt: typeof user.resetPasswordTokenExpiresAt === 'string'
+          ? user.resetPasswordTokenExpiresAt
+          : undefined,
       }))
       .filter((user) => user.email.length > 0);
   }

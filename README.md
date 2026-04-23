@@ -42,6 +42,13 @@ API base URL defaults to `http://localhost:3100/api`.
 - `REQUIRE_HTTPS` (`true`/`false`, default: `false`)
 - `EMAIL_MX_LOOKUP_ENABLED` (`true`/`false`, default: `true`)
 - `EMAIL_MX_LOOKUP_TIMEOUT_MS` (default: `3000`)
+- `SMTP_HOST` (required for real email sending)
+- `SMTP_PORT` (required for real email sending)
+- `SMTP_USER` (required for real email sending)
+- `SMTP_PASS` (required for real email sending)
+- `SMTP_FROM` (required for real email sending, e.g. `Juno <no-reply@yourdomain.com>`)
+- `SMTP_SECURE` (`true`/`false`, defaults to `true` when port is `465`)
+- `PASSWORD_RESET_EMAIL_CAPTURE_PATH` (optional dev/test fallback file when SMTP is not configured)
 
 ## Routes
 
