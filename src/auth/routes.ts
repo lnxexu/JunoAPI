@@ -40,6 +40,23 @@ const hashPassword = (password: string) => {
   return `${salt}:${hash}`;
 };
 
+const verifyPassword = (password: string, storedPasswordHash: string) => {
+  const [salt, storedHash] = storedPasswordHash.split(':');
+  if (!salt || !storedHash) {
+    return false;
+  }
+
+  const computedHash = scryptSync(password, salt, 64).toString('hex');
+  const storedHashBuffer = Buffer.from(storedHash, 'hex');
+  const computedHashBuffer = Buffer.from(computedHash, 'hex');
+
+  if (storedHashBuffer.length !== computedHashBuffer.length) {
+    return false;
+  }
+
+  return timingSafeEqual(storedHashBuffer, computedHashBuffer);
+};
+
 const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
   return new Promise<T>((resolve, reject) => {
     const timeout = setTimeout(() => {
@@ -219,6 +236,11 @@ const signupSchema = z.object({
   plan: z.enum(['starter', 'professional', 'enterprise']).optional(),
 });
 
+const loginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+});
+
 const updateProfileSchema = z.object({
   email: z.string().trim().email().optional(),
   name: z.string().trim().min(1).optional(),
@@ -273,6 +295,29 @@ authRouter.post('/signup', async (req, res, next) => {
       return;
     }
 
+    next(error);
+  }
+});
+
+authRouter.post('/login', async (req, res, next) => {
+  try {
+    const input = loginSchema.parse(req.body);
+    const normalizedEmail = input.email.toLowerCase();
+
+    const user = await withStore((store) => {
+      return store.users.find((storedUser) => storedUser.email.toLowerCase() === normalizedEmail) ?? null;
+    });
+
+    if (!user || !verifyPassword(input.password, user.passwordHash)) {
+      res.status(401).json({ message: 'Invalid email or password.', code: 'INVALID_CREDENTIALS' });
+      return;
+    }
+
+    res.json({
+      token: issueUserToken(user.id),
+      user: toPublicUser(user),
+    });
+  } catch (error) {
     next(error);
   }
 });
