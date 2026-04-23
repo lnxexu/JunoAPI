@@ -16,7 +16,7 @@ This project is intentionally located outside the frontend workspace and follows
 1. Install dependencies:
 
 ```bash
-npm install
+yarn install
 ```
 
 2. Create environment file:
@@ -28,7 +28,7 @@ cp .env.example .env
 3. Start development server:
 
 ```bash
-npm run dev
+yarn dev
 ```
 
 API base URL defaults to `http://localhost:3100/api`.
@@ -40,9 +40,12 @@ API base URL defaults to `http://localhost:3100/api`.
 - `API_BASE_PATH` (default: `/api`)
 - `API_BEARER_TOKEN` (optional; if set, all API requests require `Authorization: Bearer <token>`)
 - `REQUIRE_HTTPS` (`true`/`false`, default: `false`)
+- `EMAIL_MX_LOOKUP_ENABLED` (`true`/`false`, default: `true`)
+- `EMAIL_MX_LOOKUP_TIMEOUT_MS` (default: `3000`)
 
 ## Routes
 
+- `POST /api/auth/signup`
 - `GET /api/auth/me`
 - `PATCH /api/auth/profile`
 - `GET /api/conversations`
@@ -67,8 +70,8 @@ API base URL defaults to `http://localhost:3100/api`.
 ## Production
 
 ```bash
-npm run build
-npm run start
+yarn build
+yarn start
 ```
 
 Set `REQUIRE_HTTPS=true` behind a TLS-terminating reverse proxy for production.

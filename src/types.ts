@@ -9,6 +9,11 @@ export interface User {
   createdAt: string;
 }
 
+export interface StoredUser extends User {
+  passwordHash: string;
+  emailVerified: boolean;
+}
+
 export interface Conversation {
   id: number;
   customerId: string;
@@ -57,7 +62,7 @@ export interface Integration {
 }
 
 export interface DataStore {
-  user: User;
+  users: StoredUser[];
   conversations: Conversation[];
   messages: Record<string, Message[]>;
   leads: Lead[];
